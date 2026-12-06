@@ -74,7 +74,7 @@ export function formatGithubMetadataWorkspaceSummary(
 ): string {
   const filteredReport = filterGithubMetadataReport(report, filter);
 
-  if (report.scannedFiles.length === 0) {
+  if (report.scannedFiles.length === 0 && report.findings.length === 0) {
     return "No reviewable repository files";
   }
 
@@ -106,8 +106,16 @@ export function formatGithubFindingDescription(finding: GithubMetadataFinding): 
 }
 
 export function formatGithubFindingTooltip(finding: GithubMetadataFinding): string {
+  // Scanner paths are workspace-relative. Escape filename controls for plain
+  // text output, and never expose an absolute or traversing command argument.
+  const relative = typeof finding.file === "string" && !path.win32.isAbsolute(finding.file) &&
+    !path.posix.isAbsolute(finding.file) && !finding.file.split(/[\\/]/).includes("..");
+  const file = relative ? finding.file.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>
+    "\\u{" + char.codePointAt(0)!.toString(16) + "}") : "(location unavailable)";
+  const line = typeof finding.line === "number" && Number.isSafeInteger(finding.line) && finding.line > 0 ? ":" + finding.line : "";
   return [
     `${finding.id} (${finding.severity})`,
+    `Location: ${file}${line}`,
     finding.message,
     `Reason: ${finding.reason}`,
     `Action: ${finding.suggestedAction}`
@@ -128,7 +136,7 @@ export function formatGithubMetadataReportsMarkdown(
   ];
 
   for (const report of reports.map((entry) => filterGithubMetadataReport(entry, filter))) {
-    if (report.scannedFiles.length === 0) {
+    if (report.scannedFiles.length === 0 && report.findings.length === 0) {
       continue;
     }
 

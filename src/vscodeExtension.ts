@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,8 @@ import {
   type GithubMetadataFinding,
   type GithubMetadataScanResult
 } from "./core/githubMetadataScanner";
+import { incompleteReview, scanRestrictedFolder } from "./extension/restrictedReview";
+import { formatShareableReview } from "./extension/shareableReview";
 import { DEFAULT_TELEMETRY_PROFILE } from "./core/telemetry";
 import { reviewInstalledExtensions } from "./core/extensionPolicy";
 import type { SettingsStore } from "./core/settingsBackup";
@@ -151,7 +154,7 @@ class GithubReviewTreeProvider implements vscode.TreeDataProvider<GithubReviewTr
       element.finding.severity === "high" ? "error" : (element.finding.severity === "medium" ? "warning" : "info")
     );
     item.command = {
-      command: "homeguard.suggestGithubRemediation",
+      command: vscode.workspace.isTrusted ? "homeguard.suggestGithubRemediation" : "homeguard.showGithubFindingDetails",
       title: "Suggest Repository Remediation",
       arguments: [element.finding, element.rootPath]
     };
@@ -160,7 +163,7 @@ class GithubReviewTreeProvider implements vscode.TreeDataProvider<GithubReviewTr
 
   public getChildren(element?: GithubReviewTreeNode): GithubReviewTreeNode[] {
     if (!element) {
-      const scannedReports = this.reports.filter((report) => report.scannedFiles.length > 0);
+      const scannedReports = this.reports.filter((report) => report.scannedFiles.length > 0 || report.findings.length > 0);
       if (scannedReports.length === 0) {
         return [{ kind: "empty", label: "No reviewable repository files in the current workspace." }];
       }
@@ -437,7 +440,7 @@ function writeGithubMetadataReports(
   outputChannel.appendLine(formatGithubMetadataSummary(summary));
 
   for (const report of reports) {
-    if (report.scannedFiles.length === 0) {
+    if (report.scannedFiles.length === 0 && report.findings.length === 0) {
       continue;
     }
 
@@ -591,6 +594,22 @@ function getDefaultGithubExportUri(
   return vscode.Uri.joinPath(baseUri, `workspace-guard-github-review.${extension}`);
 }
 
+async function previewGithubReview(
+  previews: Map<string, string>,
+  content: string,
+  extension: string
+): Promise<boolean> {
+  const uri = vscode.Uri.from({ scheme: "workspace-guard-review", path: "/review-" + randomUUID() + "." + extension });
+  previews.set(uri.toString(), content);
+  try {
+    const document = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(document, { preview: false });
+    return await vscode.window.showInformationMessage("Review the exact contents in the editor before saving.", "Save report", "Cancel") === "Save report";
+  } finally {
+    if (!vscode.workspace.textDocuments.some((doc) => doc.uri.toString() === uri.toString())) previews.delete(uri.toString());
+  }
+}
+
 async function exportGithubReviewContent(
   context: vscode.ExtensionContext,
   content: string,
@@ -612,9 +631,10 @@ async function exportGithubReviewContent(
 }
 
 function resolveGithubFindingCommandArgs(
-  findingOrNode: GithubMetadataFinding | GithubReviewTreeNode,
+  findingOrNode: GithubMetadataFinding | GithubReviewTreeNode | undefined,
   rootPath?: string
 ): { finding: GithubMetadataFinding; rootPath?: string } | undefined {
+  if (!findingOrNode || typeof findingOrNode !== "object") return undefined;
   if ("kind" in findingOrNode) {
     if (findingOrNode.kind !== "finding") {
       return undefined;
@@ -669,7 +689,78 @@ function captureGithubReviewTreeSnapshot(
   };
 }
 
+// Register only this small, local surface before trust. No full host, settings
+// store, history, clipboard, remediation menu, or cleanup listeners are created.
+async function activateRestricted(context: vscode.ExtensionContext): Promise<void> {
+  const subscriptions: vscode.Disposable[] = [];
+  let closed = false;
+  function dispose(): void {
+    closed = true;
+    subscriptions.splice(0).forEach((subscription) => subscription.dispose());
+  }
+  context.subscriptions.push({ dispose });
+  const output = vscode.window.createOutputChannel("Workspace Guard");
+  const tree = new GithubReviewTreeProvider();
+  subscriptions.push(output, vscode.window.createTreeView("workspaceGuardReview", { treeDataProvider: tree }));
+  let generation = 0;
+
+  async function refresh(): Promise<GithubMetadataScanResult[]> {
+    const current = ++generation;
+    const reports: GithubMetadataScanResult[] = [];
+    // Workspace-controlled settings must not override the user's exclusions.
+    const userHighRiskFolders = vscode.workspace.getConfiguration("homeguard").inspect<string[]>("highRiskFolders")?.globalValue ?? [];
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const uri = folder.uri;
+      if (uri.scheme !== "file" || uri.authority || /^[\\/]{2}/.test(uri.fsPath)) {
+        reports.push(incompleteReview(folder.name));
+        continue;
+      }
+      reports.push(await scanRestrictedFolder(uri.fsPath, userHighRiskFolders));
+    }
+    if (!closed && generation === current) tree.setReports(reports);
+    return reports;
+  }
+  const handlers: Record<string, (argument?: GithubMetadataFinding | GithubReviewTreeNode) => unknown> = {
+    "homeguard.refreshGithubAutomationReview": refresh,
+    "homeguard.reviewGithubAutomation": async () => {
+      const reports = await refresh();
+      if (!closed) {
+        writeGithubMetadataReports(output, reports);
+        output.show(true);
+      }
+    },
+    "homeguard.showGithubFindingDetails": (argument?: GithubMetadataFinding | GithubReviewTreeNode) => {
+      if (!argument) return;
+      const finding = resolveGithubFindingCommandArgs(argument)?.finding;
+      if (!finding) return;
+      output.appendLine(formatGithubFindingTooltip(finding));
+      output.show(true);
+    }
+  };
+  const declared = context.extension.packageJSON.contributes.commands as { command: string }[];
+  for (const { command } of declared) {
+    subscriptions.push(vscode.commands.registerCommand(command, handlers[command] ?? (() => {
+      throw new Error("This Workspace Guard command requires a trusted workspace.");
+    })));
+  }
+  subscriptions.push(vscode.commands.registerCommand("homeguard.__captureGithubReviewTree", () => captureGithubReviewTreeSnapshot(tree)));
+  subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(async () => {
+    dispose();
+    await activateTrusted(context);
+  }));
+  const userSetting = (key: string) => vscode.workspace.getConfiguration("homeguard").inspect<boolean>(key)?.globalValue ?? true;
+  if (userSetting("enable")) {
+    subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => refresh()));
+    if (userSetting("githubReview.checkOnStartup")) await refresh();
+  }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  if (vscode.workspace.isTrusted) await activateTrusted(context);
+  else await activateRestricted(context);
+}
+
+async function activateTrusted(context: vscode.ExtensionContext): Promise<void> {
   const outputChannel = vscode.window.createOutputChannel("Workspace Guard");
   context.subscriptions.push(outputChannel);
 
@@ -826,7 +917,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(vscode.commands.registerCommand("homeguard.refreshGithubAutomationReview", async () => {
     const reports = await refreshGithubReviewTree();
     const summary = summarizeGithubMetadataReports(
-      reports.filter((report) => report.scannedFiles.length > 0).map((report) => filterGithubMetadataReport(report, githubReviewTreeProvider.getFilter()))
+      reports.filter((report) => report.scannedFiles.length > 0 || report.findings.length > 0).map((report) => filterGithubMetadataReport(report, githubReviewTreeProvider.getFilter()))
     );
     await vscode.window.showInformationMessage(formatGithubMetadataSummary(summary));
   }));
@@ -854,31 +945,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await vscode.window.showInformationMessage(`Workspace Guard review filter is now ${selection.label}.`);
   }));
 
-  context.subscriptions.push(vscode.commands.registerCommand("homeguard.exportGithubReviewJson", async () => {
-    const reports = githubReviewTreeProvider.getReports();
-    const filter = githubReviewTreeProvider.getFilter();
-    const content = JSON.stringify({
-      filter,
-      trust: formatGithubTrustLabel(summarizeGithubMetadataReports(reports)),
-      reports: reports.map((report) => filterGithubMetadataReport(report, filter))
-    }, null, 2);
-    const targetUri = await exportGithubReviewContent(context, content, "json");
-    if (targetUri) {
-      await vscode.window.showInformationMessage(`Workspace Guard exported JSON review to ${targetUri.fsPath}.`);
-    }
-  }));
+  const previews = new Map<string, string>();
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("workspace-guard-review", {
+    provideTextDocumentContent: (uri) => previews.get(uri.toString()) ?? ""
+  }), vscode.workspace.onDidCloseTextDocument((document) => { previews.delete(document.uri.toString()); }));
 
-  context.subscriptions.push(vscode.commands.registerCommand("homeguard.exportGithubReviewMarkdown", async () => {
+  async function exportReport(extension: "json" | "md"): Promise<void> {
+    const selection = await vscode.window.showQuickPick([
+      { label: "Shareable report", detail: "Hide workspace names, identifying filenames, raw evidence and setting values.", shareable: true },
+      { label: "Detailed local report", detail: "Includes workspace paths and finding text. Review before sharing.", shareable: false }
+    ], { title: "Choose report contents" });
+    if (!selection) return;
     const reports = githubReviewTreeProvider.getReports();
     const filter = githubReviewTreeProvider.getFilter();
-    const filteredReports = reports.map((report) => filterGithubMetadataReport(report, filter));
-    const summary = summarizeGithubMetadataReports(filteredReports);
-    const content = formatGithubMetadataReportsMarkdown(filteredReports, summary, filter);
-    const targetUri = await exportGithubReviewContent(context, content, "md");
-    if (targetUri) {
-      await vscode.window.showInformationMessage(`Workspace Guard exported Markdown review to ${targetUri.fsPath}.`);
-    }
-  }));
+    const filtered = reports.map((report) => filterGithubMetadataReport(report, filter));
+    const trust = formatGithubTrustLabel(summarizeGithubMetadataReports(reports));
+    const content = selection.shareable
+      ? formatShareableReview(reports, filter, extension)
+      : extension === "json" ? JSON.stringify({ filter, trust, reports: filtered }, null, 2)
+      : formatGithubMetadataReportsMarkdown(filtered, summarizeGithubMetadataReports(filtered), filter);
+    if (!await previewGithubReview(previews, content, extension)) return;
+    const target = await exportGithubReviewContent(context, content, extension);
+    if (target) void vscode.window.showInformationMessage(`Workspace Guard exported the review to ${target.fsPath}.`);
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("homeguard.exportGithubReviewJson", () => exportReport("json")),
+    vscode.commands.registerCommand("homeguard.exportGithubReviewMarkdown", () => exportReport("md"))
+  );
 
   context.subscriptions.push(vscode.commands.registerCommand("homeguard.__captureGithubReviewTree", async () => {
     return captureGithubReviewTreeSnapshot(githubReviewTreeProvider);

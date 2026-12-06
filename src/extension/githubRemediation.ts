@@ -174,6 +174,11 @@ function createDefaultRemediation(finding: GithubMetadataFinding): GithubFinding
 
 export function buildGithubFindingRemediation(finding: GithubMetadataFinding): GithubFindingRemediation {
   switch (finding.id) {
+    case "WG-SCAN-001":
+      return {
+        title: "Check review coverage", summary: finding.suggestedAction,
+        steps: ["Review a smaller local folder and inspect the skipped content before granting trust."]
+      };
     case "WG-GHWF-001":
     case "WG-GHWF-002":
     case "WG-GHWF-003":

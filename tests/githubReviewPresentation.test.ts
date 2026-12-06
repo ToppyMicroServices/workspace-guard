@@ -66,6 +66,15 @@ describe("githubReviewPresentation", () => {
     expect(formatGithubFindingTooltip(finding)).toContain("Use pull_request instead.");
   });
 
+  it("keeps missing lines optional and escapes controls in relative filenames", () => {
+    const finding = createReport().findings[0];
+    expect(formatGithubFindingTooltip({ ...finding, file: "custom\nfile.yml", line: undefined }))
+      .toContain("Location: custom\\u{a}file.yml\n");
+    for (const file of ["/private/example", "C:\\Users\\example", "../example"]) {
+      expect(formatGithubFindingTooltip({ ...finding, file })).not.toContain(file);
+    }
+  });
+
   it("shows a clean message when there are no findings", () => {
     const report: GithubMetadataScanResult = {
       rootPath: "/tmp/clean",
