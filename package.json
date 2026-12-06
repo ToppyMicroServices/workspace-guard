@@ -5,7 +5,7 @@
   "displayName": "Workspace Guard",
   "publisher": "ToppyMicroServices",
   "license": "Apache-2.0",
-  "description": "Warn before VS Code opens your home directory or other high-risk folders, and offer privacy hardening for telemetry-related settings.",
+  "description": "Review local repository risks before trusting a VS Code workspace, see findings by file and line, and avoid opening your home folder by mistake.",
   "icon": "assets/workspace-guard-icon.png",
   "main": "./dist/src/vscodeExtension.js",
   "engines": {

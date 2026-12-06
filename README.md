@@ -1,24 +1,30 @@
 # Workspace Guard
 
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/ToppyMicroServices/workspace-guard/badge)](https://securityscorecards.dev/viewer/?uri=github.com/ToppyMicroServices/workspace-guard)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12215/badge)](https://www.bestpractices.dev/projects/12215)
+Review an unfamiliar repository before you decide whether to trust it in VS Code. Workspace Guard shows which file and line need attention, why it was flagged, and what to check next. In a trusted window it can also redirect an accidental home-folder open to an escape folder.
 
-Prevent accidental home-directory opens in VS Code and review risky repository trust surfaces before trusting a repository.
+## Check your version
 
-Privacy-first and offline-first by default: installing and using the extension does not send telemetry, phone home, or require remote access. Only the optional `--resolve-external-workflows` scan mode fetches external workflow files.
+In Extensions, search for `@id:ToppyMicroServices.workspace-guard`. Open the listing to check the installed version and publisher. Workspace Guard requires VS Code 1.110 or later. [Official Marketplace listing](https://marketplace.visualstudio.com/items?itemName=ToppyMicroServices.workspace-guard)
 
-## Quick Start
+The Marketplace **0.1.19** package and the GitHub **daily-v0.2.94** prerelease predate the Restricted Mode review and shareable report preview. Both omit the bundled YAML parser, which can cause the extension or CLI to report `Cannot find module 'yaml'`. If you have either build, keep unfamiliar folders in Restricted Mode. The steps below apply to packages that include the [packaging fix](https://github.com/ToppyMicroServices/workspace-guard/pull/66) and the [Restricted Mode update](https://github.com/ToppyMicroServices/workspace-guard/pull/67). [Official releases and VSIX downloads](https://github.com/ToppyMicroServices/workspace-guard/releases)
 
-1. Install Workspace Guard in VS Code.
-2. Open unfamiliar local repositories in Restricted Mode. Workspace Guard offers an offline, read-only review there. Redirect, privacy settings, exports and clipboard actions become available after you trust the workspace.
-3. Open the `Workspace Guard Review` section in Explorer for a lightweight repository review tree inside VS Code, then click any finding for remediation guidance.
-4. In a trusted workspace, choose a severity filter and export JSON or Markdown. “Shareable report” hides workspace names, identifying filenames, raw evidence and setting values. Inspect the read-only preview, then select **Save report**.
-5. Run `Workspace Guard: Review Repository Trust Surfaces` from the Command Palette if you want the same review in the output panel.
-6. To inspect a repository before opening VS Code, use the bundled scanner below.
+## Review your first folder
+
+1. Install Workspace Guard from the official listing or a tagged release. Open the repository folder in VS Code and choose **No, I don't trust the authors** if VS Code asks.
+2. In Explorer, expand **Workspace Guard Review**. To refresh it, run **Workspace Guard: Review Repository Trust Surfaces** from the Command Palette. Select a finding to see its relative filename, line when available, reason and suggested action in the Workspace Guard output panel.
+3. Inspect the flagged file as text. For example, a task configured to run when a folder opens is worth checking before granting trust. **WG-SCAN-001** means some content was skipped or could not be read. Open a smaller local folder and review anything outside it separately. The trust decision stays with you.
+
+In Restricted Mode the extension reads local repository files, including workflow definitions, VS Code settings and tasks. It skips remote roots and configured high-risk folders and reports incomplete coverage when a symlink or a scan limit prevents a full review. The review operates offline and leaves workspace files and settings untouched.
+
+## Work in a trusted folder
+
+- **Prevent an accidental home-folder open.** The default **Redirect** mode opens an escape folder. Use the **WG:** status bar item or **Workspace Guard: Set Protection Mode** to choose Warn, Redirect, Block or Audit Only.
+- **Review privacy settings.** Run **Workspace Guard: Audit Telemetry Settings** to see proposed changes. **Apply Privacy Hardening** applies the proposed changes to your user settings. With the default backup setting, **Roll Back Privacy Hardening** can restore their previous values.
+- **Share a finding.** In **Workspace Guard Review**, export JSON or Markdown and choose **Shareable report**. It keeps the rule, severity, aliased relative location and recommended action, and omits workspace names, raw evidence and setting values. Review the read-only preview and choose **Save report** or **Cancel**. **Detailed local report** includes identifying paths and finding text.
 
 ## Run the bundled CLI
 
-Use Node.js 22 or later. Download `workspace-guard.vsix` from a tagged [ToppyMicroServices/workspace-guard release](https://github.com/ToppyMicroServices/workspace-guard/releases). Check the repository and tag and compare the asset's published SHA-256 digest with `shasum -a 256 workspace-guard.vsix` (PowerShell: `Get-FileHash workspace-guard.vsix`). Extract the VSIX as a ZIP into a fresh folder. On macOS or Linux:
+To inspect a repository before opening VS Code, use Node.js 22 or later and the `workspace-guard.vsix` asset from a compatible tagged release. Compare its published SHA-256 digest with `shasum -a 256 workspace-guard.vsix` on macOS or Linux, or `Get-FileHash workspace-guard.vsix` in PowerShell. The scanner and YAML parser ship together in the VSIX. [Official releases](https://github.com/ToppyMicroServices/workspace-guard/releases)
 
 ```sh
 unzip workspace-guard.vsix -d workspace-guard-bundle
@@ -26,14 +32,17 @@ node workspace-guard-bundle/extension/dist/src/githubScanCli.js --help
 node workspace-guard-bundle/extension/dist/src/githubScanCli.js "/path/to/repository"
 ```
 
-On Windows, rename a copy to `workspace-guard.zip`, run `Expand-Archive workspace-guard.zip workspace-guard-bundle`, then run the same Node commands with a local repository path. The scanner and its YAML parser ship together. These commands do not contact a package registry or install npm packages.
+On Windows, rename a copy to `workspace-guard.zip`, run `Expand-Archive workspace-guard.zip workspace-guard-bundle`, then use the same Node commands with your local path. Exit code **0** means there are no medium or high findings, **1** means review is needed, and **2** means an input or scan error. The separate `dist/src/cli.js` wrapper checks a path before launching the VS Code `code` command.
 
-The scanner exits with 0 for no high/medium findings, 1 for findings requiring review and 2 for an input or scan error. To use the separate VS Code launch wrapper, invoke `node workspace-guard-bundle/extension/dist/src/cli.js "/path/to/repository"` with the VS Code `code` command on PATH.
+Workspace Guard sends no telemetry. The scanner runs locally by default. Adding `--resolve-external-workflows` explicitly requests referenced reusable workflow files from GitHub.
 
-If you want the scanner to inspect external reusable workflows as well, add `--resolve-external-workflows`. That mode is opt-in because it fetches the referenced workflow files.
+## Get help
 
-Project docs: [External interface](https://github.com/ToppyMicroServices/workspace-guard/blob/main/docs/external-interface.md) · [Contributing](https://github.com/ToppyMicroServices/workspace-guard/blob/main/CONTRIBUTING.md) · [Support](https://github.com/ToppyMicroServices/workspace-guard/blob/main/SUPPORT.md) · [Security](https://github.com/ToppyMicroServices/workspace-guard/blob/main/.github/SECURITY.md) · [OpenSSF readiness](https://github.com/ToppyMicroServices/workspace-guard/blob/main/docs/openssf-best-practices.md)
+For usage questions or bugs, include the extension version, VS Code version, operating system, trust mode, and a minimal example you can share. Keep private paths, setting values and credentials out of public issues. For a suspected vulnerability, use the private reporting instructions. [Support](https://github.com/ToppyMicroServices/workspace-guard/blob/main/SUPPORT.md) · [Report a bug](https://github.com/ToppyMicroServices/workspace-guard/issues) · [Security policy](https://github.com/ToppyMicroServices/workspace-guard/blob/main/.github/SECURITY.md)
 
-Disclaimer: Workspace Guard reduces common VS Code workspace and repository-trust mistakes, but it is not a sandbox, malware scanner, or guarantee against all unsafe repositories, extensions, or user actions.
+For developers, the interface reference lists the commands, settings and scanner inputs. [External interface](https://github.com/ToppyMicroServices/workspace-guard/blob/main/docs/external-interface.md) · [Contributing](https://github.com/ToppyMicroServices/workspace-guard/blob/main/CONTRIBUTING.md) · [OpenSSF readiness](https://github.com/ToppyMicroServices/workspace-guard/blob/main/docs/openssf-best-practices.md)
+
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/ToppyMicroServices/workspace-guard/badge)](https://securityscorecards.dev/viewer/?uri=github.com/ToppyMicroServices/workspace-guard)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12215/badge)](https://www.bestpractices.dev/projects/12215)
 
 © 2026 ToppyMicroServices OÜ — Registry code 16551297 — Tallinn, Estonia.
