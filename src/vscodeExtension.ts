@@ -916,9 +916,7 @@ async function activateTrusted(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(vscode.commands.registerCommand("homeguard.refreshGithubAutomationReview", async () => {
     const reports = await refreshGithubReviewTree();
-    const summary = summarizeGithubMetadataReports(
-      reports.filter((report) => report.scannedFiles.length > 0 || report.findings.length > 0).map((report) => filterGithubMetadataReport(report, githubReviewTreeProvider.getFilter()))
-    );
+    const summary = summarizeGithubMetadataReports(reports);
     await vscode.window.showInformationMessage(formatGithubMetadataSummary(summary));
   }));
 
@@ -959,11 +957,12 @@ async function activateTrusted(context: vscode.ExtensionContext): Promise<void> 
     const reports = githubReviewTreeProvider.getReports();
     const filter = githubReviewTreeProvider.getFilter();
     const filtered = reports.map((report) => filterGithubMetadataReport(report, filter));
-    const trust = formatGithubTrustLabel(summarizeGithubMetadataReports(reports));
+    const summary = summarizeGithubMetadataReports(reports);
+    const trust = formatGithubTrustLabel(summary);
     const content = selection.shareable
       ? formatShareableReview(reports, filter, extension)
       : extension === "json" ? JSON.stringify({ filter, trust, reports: filtered }, null, 2)
-      : formatGithubMetadataReportsMarkdown(filtered, summarizeGithubMetadataReports(filtered), filter);
+      : formatGithubMetadataReportsMarkdown(reports, summary, filter);
     if (!await previewGithubReview(previews, content, extension)) return;
     const target = await exportGithubReviewContent(context, content, extension);
     if (target) void vscode.window.showInformationMessage(`Workspace Guard exported the review to ${target.fsPath}.`);
