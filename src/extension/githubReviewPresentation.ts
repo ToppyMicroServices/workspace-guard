@@ -74,7 +74,7 @@ export function formatGithubMetadataWorkspaceSummary(
 ): string {
   const filteredReport = filterGithubMetadataReport(report, filter);
 
-  if (report.scannedFiles.length === 0) {
+  if (report.scannedFiles.length === 0 && report.findings.length === 0) {
     return "No reviewable repository files";
   }
 
@@ -128,7 +128,7 @@ export function formatGithubMetadataReportsMarkdown(
   ];
 
   for (const report of reports.map((entry) => filterGithubMetadataReport(entry, filter))) {
-    if (report.scannedFiles.length === 0) {
+    if (report.scannedFiles.length === 0 && report.findings.length === 0) {
       continue;
     }
 

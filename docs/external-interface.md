@@ -23,6 +23,12 @@ The extension contributes these user-facing commands through the Command Palette
 - `Workspace Guard: Export .github Review as JSON`
 - `Workspace Guard: Export .github Review as Markdown`
 
+### Workspace Trust and reports
+
+In Restricted Mode, the Explorer tree, review, refresh and finding details inspect local repository files. Folder changes refresh only the local review. Remote and sensitive roots are skipped. A skipped symlink, unavailable file or scan limit (256 directories, 16,000 entries, 256 KiB per file or 8 MiB per folder) marks coverage incomplete. Workspace Guard does not redirect, clean folders, persist history, change settings, write the clipboard or save exports in this mode.
+
+In a trusted workspace, the JSON and Markdown export commands offer a shareable and a detailed local format. Shareable reports retain the rule, category, severity, an aliased relative location and line, and a recommended action. The editor shows a read-only preview of the exact bytes offered for saving. Dismissing the preview prompt or save dialog writes nothing.
+
 ### Settings Input
 
 The extension accepts configuration through VS Code settings under the `homeguard.*` namespace.
@@ -56,7 +62,7 @@ The extension produces output through:
 
 ## CLI
 
-Workspace Guard provides two CLI entry points.
+Both CLI entry points ship in the official VSIX. Follow the [download, digest verification and extraction instructions](../README.md#run-the-bundled-cli). Invoke the bundled JavaScript with Node.js 22 or later.
 
 ### `homeguard-code`
 
@@ -89,6 +95,7 @@ Behavior:
 
 Output:
 
+- exit status 0 for no medium/high findings, 1 for review needed, or 2 for an input or scan error
 - terminal review output with findings grouped by severity
 - JSON or Markdown content when exported through the extension workflow
 

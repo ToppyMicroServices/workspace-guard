@@ -10,20 +10,25 @@ Privacy-first and offline-first by default: installing and using the extension d
 ## Quick Start
 
 1. Install Workspace Guard in VS Code.
-2. Leave the default `Redirect` mode on, or change it from the `WG:` status bar control.
+2. Open unfamiliar local repositories in Restricted Mode. Workspace Guard offers an offline, read-only review there. Redirect, privacy settings, exports and clipboard actions become available after you trust the workspace.
 3. Open the `Workspace Guard Review` section in Explorer for a lightweight repository review tree inside VS Code, then click any finding for remediation guidance.
-4. Use the filter and export actions in that view if you want to focus on one severity or share the review as JSON or Markdown.
+4. In a trusted workspace, choose a severity filter and export JSON or Markdown. “Shareable report” hides workspace names, identifying filenames, raw evidence and setting values. Inspect the read-only preview, then select **Save report**.
 5. Run `Workspace Guard: Review Repository Trust Surfaces` from the Command Palette if you want the same review in the output panel.
-6. If you want to inspect a repository from the terminal, run `workspace-guard-scan` in that repository.
+6. To inspect a repository before opening VS Code, use the bundled scanner below.
 
-## Optional CLI
+## Run the bundled CLI
 
-```bash
-npx homeguard-code ~
-npx workspace-guard-scan .
+Use Node.js 22 or later. Download `workspace-guard.vsix` from a tagged [ToppyMicroServices/workspace-guard release](https://github.com/ToppyMicroServices/workspace-guard/releases). Check the repository and tag and compare the asset's published SHA-256 digest with `shasum -a 256 workspace-guard.vsix` (PowerShell: `Get-FileHash workspace-guard.vsix`). Extract the VSIX as a ZIP into a fresh folder. On macOS or Linux:
+
+```sh
+unzip workspace-guard.vsix -d workspace-guard-bundle
+node workspace-guard-bundle/extension/dist/src/githubScanCli.js --help
+node workspace-guard-bundle/extension/dist/src/githubScanCli.js "/path/to/repository"
 ```
 
-Use `homeguard-code` if you want the `code` command to check risky paths before opening VS Code. Use `workspace-guard-scan` if you want a quick safety review of a repository's `.github`, `.vscode`, multi-root `.code-workspace`, `.devcontainer`, extension recommendation, AI/MCP, and LaTeX trust surfaces before you trust it.
+On Windows, rename a copy to `workspace-guard.zip`, run `Expand-Archive workspace-guard.zip workspace-guard-bundle`, then run the same Node commands with a local repository path. The scanner and its YAML parser ship together. These commands do not contact a package registry or install npm packages.
+
+The scanner exits with 0 for no high/medium findings, 1 for findings requiring review and 2 for an input or scan error. To use the separate VS Code launch wrapper, invoke `node workspace-guard-bundle/extension/dist/src/cli.js "/path/to/repository"` with the VS Code `code` command on PATH.
 
 If you want the scanner to inspect external reusable workflows as well, add `--resolve-external-workflows`. That mode is opt-in because it fetches the referenced workflow files.
 

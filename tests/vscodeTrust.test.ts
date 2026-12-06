@@ -1,0 +1,123 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import https from "node:https";
+import type * as vscode from "vscode";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { activate } from "../src/vscodeExtension";
+
+const mock = vi.hoisted(() => {
+  const dispose = () => {};
+  const disposable = { dispose };
+  const commands = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const folderListeners = new Set<() => Promise<unknown>>();
+  const preview = new Map<string, { provideTextDocumentContent: (uri: unknown) => string }>();
+  const write = vi.fn();
+  const save = vi.fn();
+  const prompt = vi.fn();
+  const select = vi.fn();
+  const content: string[] = [];
+  const configUpdate = vi.fn();
+  const configListener = vi.fn(() => disposable);
+  const stateUpdate = vi.fn();
+  const folders: { uri: { fsPath: string; scheme: string; authority: string }; name: string }[] = [];
+  const api = {
+    EventEmitter: class { event = () => {}; fire() {} },
+    ExtensionMode: { Test: 3 }, StatusBarAlignment: { Left: 1 },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1 },
+    Uri: {
+      from: (u: { scheme: string; path: string }) => ({ ...u, toString: () => u.scheme + ":" + u.path }),
+      joinPath: (_: unknown, target: string) => ({ fsPath: target })
+    },
+    extensions: { all: [] },
+    commands: { registerCommand: (name: string, callback: (...args: unknown[]) => Promise<unknown>) => {
+      commands.set(name, callback); return { dispose: () => commands.delete(name) };
+    } },
+    window: {
+      createOutputChannel: () => ({ appendLine: () => {}, show: () => {}, dispose }),
+      createTreeView: () => disposable,
+      createStatusBarItem: () => ({ show: () => {}, dispose }),
+      showQuickPick: select, showInformationMessage: prompt, showSaveDialog: save,
+      showTextDocument: async (doc: { text: string }) => { content.push(doc.text); }
+    },
+    workspace: {
+      isTrusted: false, workspaceFolders: folders, textDocuments: [],
+      getConfiguration: () => ({ inspect: () => undefined, get: (_: string, fallback?: unknown) => fallback, update: configUpdate }),
+      onDidGrantWorkspaceTrust: () => disposable,
+      onDidChangeWorkspaceFolders: (cb: () => Promise<unknown>) => {
+        folderListeners.add(cb); return { dispose: () => folderListeners.delete(cb) };
+      },
+      onDidChangeConfiguration: configListener, onDidCloseTextDocument: () => disposable,
+      registerTextDocumentContentProvider: (scheme: string, provider: { provideTextDocumentContent: (uri: unknown) => string }) => {
+        preview.set(scheme, provider); return disposable;
+      },
+      openTextDocument: async (uri: { scheme: string }) => ({ uri, text: preview.get(uri.scheme)!.provideTextDocumentContent(uri) }),
+      fs: { writeFile: write }
+    }
+  };
+  return { api, commands, folderListeners, folders, content, write, save, select, prompt, stateUpdate, configUpdate, configListener };
+});
+vi.mock("vscode", () => mock.api);
+let root: string;
+const subscriptions: vscode.Disposable[] = [];
+const manifest = require("../package.json");
+async function start(trusted: boolean) {
+  mock.api.workspace.isTrusted = trusted;
+  const state = { get: (_: string, fallback?: unknown) => fallback, update: mock.stateUpdate };
+  await activate({
+    subscriptions, extension: { packageJSON: manifest }, extensionMode: 3,
+    globalState: state, workspaceState: state
+  } as unknown as vscode.ExtensionContext);
+}
+beforeEach(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "workspace-guard-host-"));
+  await mkdir(path.join(root, ".vscode"));
+  await writeFile(path.join(root, ".vscode", "settings.json"), '{"code-runner.executorMap":{"x":"MOCK_SECRET"}}');
+  mock.folders.splice(0, mock.folders.length, { name: "private", uri: { fsPath: root, scheme: "file", authority: "" } });
+  mock.content.length = 0;
+  vi.clearAllMocks();
+});
+afterEach(async () => {
+  subscriptions.splice(0).forEach((item) => item.dispose());
+  mock.commands.clear();
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true, force: true });
+});
+
+it("reuses only local review on startup, folder events, and direct calls before trust", async () => {
+  const network = vi.spyOn(https, "get").mockImplementation(() => { throw Error("unexpected network"); });
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("unexpected network"));
+  await start(false);
+  for (const refresh of mock.folderListeners) await refresh();
+  await mock.commands.get("homeguard.reviewGithubAutomation")!();
+  for (const { command, enablement } of manifest.contributes.commands) {
+    if (enablement) expect(() => mock.commands.get(command)!()).toThrow(/requires a trusted workspace/);
+  }
+  expect(network).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  for (const effect of [mock.write, mock.stateUpdate, mock.configUpdate, mock.configListener, mock.select, mock.save]) {
+    expect(effect).not.toHaveBeenCalled();
+  }
+});
+
+it.each([["Json", "json"], ["Markdown", "md"]])("previews exact %s contents and saves only on confirmation", async (command) => {
+  await start(true);
+  const exportReport = mock.commands.get("homeguard.exportGithubReview" + command)!;
+  mock.select.mockResolvedValue({ shareable: true });
+  mock.prompt.mockResolvedValueOnce("Cancel");
+  await exportReport();
+  expect(mock.save).not.toHaveBeenCalled();
+  expect(mock.write).not.toHaveBeenCalled();
+  expect(mock.content[0]).toContain("WG-WS-001");
+  expect(mock.content[0]).not.toContain("MOCK_SECRET");
+  expect(mock.content[0]).not.toContain(root);
+  mock.prompt.mockResolvedValueOnce("Save report");
+  mock.save.mockResolvedValueOnce(undefined);
+  await exportReport();
+  expect(mock.write).not.toHaveBeenCalled();
+  mock.prompt.mockResolvedValueOnce("Save report");
+  mock.save.mockResolvedValueOnce({ fsPath: "review" });
+  await exportReport();
+  expect(mock.write).toHaveBeenCalledOnce();
+  expect(new TextDecoder().decode(mock.write.mock.calls[0][1])).toEqual(mock.content[2]);
+});

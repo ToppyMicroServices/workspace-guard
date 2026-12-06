@@ -50,5 +50,4 @@ jobs:
           unzip -q "$RUNNER_TEMP/workspace-guard.vsix" -d "$RUNNER_TEMP/packaged"
           cd "$RUNNER_TEMP/packaged"
           grep -Fq 'Id="Microsoft.VisualStudio.Code.PreRelease" Value="true"' extension.vsixmanifest
-          mkdir empty-workspace
-          node extension/dist/src/githubScanCli.js empty-workspace
+          node "$GITHUB_WORKSPACE/scripts/verify-packaged-scanner.mjs" "$RUNNER_TEMP/packaged/extension"

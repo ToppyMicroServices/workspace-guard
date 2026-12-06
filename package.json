@@ -53,37 +53,44 @@
       {
         "command": "homeguard.openEscapeFolder",
         "title": "Open Escape Folder",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.setMode",
         "title": "Set Protection Mode",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.removeHomeFoldersFromWorkspace",
         "title": "Remove Home Folders From Workspace",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.auditTelemetry",
         "title": "Audit Telemetry Settings",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.applyPrivacyHardening",
         "title": "Apply Privacy Hardening",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.rollbackPrivacyHardening",
         "title": "Roll Back Privacy Hardening",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.assessWorkspaceSafety",
         "title": "Assess Workspace Safety",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.reviewGithubAutomation",
@@ -98,7 +105,8 @@
       {
         "command": "homeguard.suggestGithubRemediation",
         "title": "Suggest .github Remediation",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.showGithubFindingDetails",
@@ -108,17 +116,20 @@
       {
         "command": "homeguard.setGithubReviewSeverityFilter",
         "title": "Set .github Review Filter",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.exportGithubReviewJson",
         "title": "Export .github Review as JSON",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "homeguard.exportGithubReviewMarkdown",
         "title": "Export .github Review as Markdown",
-        "category": "Workspace Guard"
+        "category": "Workspace Guard",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "views": {
@@ -375,5 +386,11 @@
   },
   "dependencies": {
     "yaml": "^2.8.2"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Restricted Mode supports offline local repository reviews. Settings, redirects, clipboard actions, and report exports require a trusted workspace."
+    }
   }
 }

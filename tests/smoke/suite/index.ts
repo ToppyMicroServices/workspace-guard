@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import * as vscode from "vscode";
+import { scanGithubMetadata } from "../../../src/core/githubMetadataScanner";
 
 interface GithubReviewTreeSnapshotNode {
   kind: "summary" | "workspace" | "finding" | "empty";
@@ -31,6 +32,33 @@ function flattenTree(nodes: GithubReviewTreeSnapshotNode[]): GithubReviewTreeSna
 export async function run(): Promise<void> {
   const extension = vscode.extensions.getExtension("ToppyMicroServices.workspace-guard");
   assert.ok(extension, "Workspace Guard extension should be available in the Extension Development Host.");
+
+  if (process.env.WG_RESTRICTED_FIXTURE) {
+    assert.equal(vscode.workspace.isTrusted, false, "The fresh profile must be in actual Restricted Mode");
+    const folder = vscode.workspace.workspaceFolders![0];
+    const expected = await scanGithubMetadata(folder.uri.fsPath);
+    const subscriptions = [] as vscode.Disposable[];
+    let settingsChanged = 0;
+    subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("homeguard") || event.affectsConfiguration("telemetry")) settingsChanged++;
+    }));
+    try {
+      await extension.activate();
+      await vscode.commands.executeCommand("homeguard.refreshGithubAutomationReview");
+      const actual = await vscode.commands.executeCommand<GithubReviewTreeSnapshot>("homeguard.__captureGithubReviewTree");
+      assert.ok(actual);
+      assert.equal(actual.summary.workspaceFoldersScanned, 1);
+      assert.equal(actual.summary.totalFindings, expected.findings.length);
+      assert.equal(actual.summary.highFindings > 0, process.env.WG_RESTRICTED_FIXTURE === "flagged");
+      const commands = extension.packageJSON.contributes.commands as { command: string; enablement?: string }[];
+      for (const { command } of commands.filter((item) => item.enablement === "isWorkspaceTrusted")) {
+        await assert.rejects(async () => vscode.commands.executeCommand(command), /requires a trusted workspace/);
+      }
+      assert.equal(settingsChanged, 0);
+      assert.equal(vscode.workspace.workspaceFolders?.[0].uri.toString(), folder.uri.toString());
+    } finally { subscriptions.forEach((subscription) => subscription.dispose()); }
+    return;
+  }
 
   await extension.activate();
   await vscode.commands.executeCommand("workbench.view.explorer");
