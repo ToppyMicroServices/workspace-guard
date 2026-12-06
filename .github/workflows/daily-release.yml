@@ -1,4 +1,4 @@
-name: Daily Release
+name: Weekly Release
 
 on:
   schedule:
@@ -10,18 +10,22 @@ permissions:
   security-events: read
 
 concurrency:
-  group: daily-release
+  group: weekly-release
   cancel-in-progress: false
 
 jobs:
-  daily-prerelease:
-    name: Build Daily Prerelease
+  weekly-prerelease:
+    name: Build Weekly Prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: read
       security-events: read
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Check out repository
@@ -36,13 +40,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compute daily version
+      - name: Compute weekly version
         env:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           BASE_VERSION=$(node -p "require('./package.json').version")
-          DAILY_VERSION=$(node scripts/compute-extension-version.mjs next-daily "${BASE_VERSION}" "${RUN_NUMBER}" --write-package)
-          echo "DAILY_VERSION=${DAILY_VERSION}" >> "${GITHUB_ENV}"
+          WEEKLY_VERSION=$(node scripts/compute-extension-version.mjs next-prerelease "${BASE_VERSION}" "${RUN_NUMBER}" --write-package)
+          echo "WEEKLY_VERSION=${WEEKLY_VERSION}" >> "${GITHUB_ENV}"
 
       - name: Run tests
         run: npm test
@@ -54,7 +58,7 @@ jobs:
         run: xvfb-run -a npm run test:smoke
 
       - name: Package extension
-        run: npm run package:extension -- --out workspace-guard.vsix
+        run: npm run package:extension -- --pre-release --out workspace-guard.vsix
 
       - name: Verify publish secret
         env:
@@ -71,9 +75,9 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           gh api \
-            --paginate \
+            --paginate --slurp \
             -H "Accept: application/vnd.github+json" \
-            "/repos/${REPOSITORY}/code-scanning/alerts?tool_name=CodeQL&state=open&per_page=100" > codeql-alerts.json
+            "/repos/${REPOSITORY}/code-scanning/alerts?tool_name=CodeQL&state=open&per_page=100" | jq 'add // []' > codeql-alerts.json
 
       - name: Collect Dependabot alerts
         env:
@@ -90,9 +94,9 @@ jobs:
           export GH_TOKEN="${DEPENDABOT_ALERTS_TOKEN}"
 
           if gh api \
-            --paginate \
+            --paginate --slurp \
             -H "Accept: application/vnd.github+json" \
-            "/repos/${REPOSITORY}/dependabot/alerts?state=open&per_page=100" > dependabot-alerts.tmp.json; then
+            "/repos/${REPOSITORY}/dependabot/alerts?state=open&per_page=100" | jq 'add // []' > dependabot-alerts.tmp.json; then
             mv dependabot-alerts.tmp.json dependabot-alerts.json
             echo "available" > dependabot-alerts-status.txt
           else
@@ -107,34 +111,34 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           gh api \
-            --paginate \
+            --paginate --slurp \
             -H "Accept: application/vnd.github+json" \
-            "/repos/${REPOSITORY}/pulls?state=open&per_page=100" > open-prs.json
+            "/repos/${REPOSITORY}/pulls?state=open&per_page=100" | jq 'add // []' > open-prs.json
 
-      - name: Build daily summary
+      - name: Build weekly summary
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          TAG="daily-v${DAILY_VERSION}"
+          TAG="weekly-v${WEEKLY_VERSION}"
           {
-            echo "# Daily Workspace Guard prerelease"
+            echo "# Weekly Workspace Guard prerelease"
             echo
             echo "- Repository: ${REPOSITORY}"
             echo "- Commit: ${GITHUB_SHA}"
-            echo "- Extension version: ${DAILY_VERSION}"
+            echo "- Extension version: ${WEEKLY_VERSION}"
             echo "- Generated (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
             echo
             echo "## Open pull requests"
-          } > daily-release-notes.md
+          } > weekly-release-notes.md
 
           PR_TOTAL=$(jq 'length' open-prs.json)
           {
             echo "- Open PRs: ${PR_TOTAL}"
             echo
-          } >> daily-release-notes.md
+          } >> weekly-release-notes.md
 
           if [ "${PR_TOTAL}" -eq 0 ]; then
-            echo "No open pull requests." >> daily-release-notes.md
+            echo "No open pull requests." >> weekly-release-notes.md
           else
             {
               echo "### Pull requests"
@@ -144,43 +148,33 @@ jobs:
                 | "- #\(.number) \(.title) (@\(.user.login))"
               ' open-prs.json
               echo
-            } >> daily-release-notes.md
+            } >> weekly-release-notes.md
           fi
 
           {
             echo "## CodeQL"
-          } >> daily-release-notes.md
+          } >> weekly-release-notes.md
 
           TOTAL=$(jq 'length' codeql-alerts.json)
-          HIGH=$(jq '[.[] | select(.rule.severity == "error" or .rule.severity == "high")] | length' codeql-alerts.json)
-          MEDIUM=$(jq '[.[] | select(.rule.severity == "warning" or .rule.severity == "medium")] | length' codeql-alerts.json)
-          LOW=$(jq '[.[] | select(.rule.severity == "note" or .rule.severity == "low")] | length' codeql-alerts.json)
+          HIGH=$(jq '[.[] | select(.rule.security_severity_level == "critical" or .rule.security_severity_level == "high")] | length' codeql-alerts.json)
+          MEDIUM=$(jq '[.[] | select(.rule.security_severity_level == "medium")] | length' codeql-alerts.json)
+          LOW=$(jq '[.[] | select(.rule.security_severity_level == "low")] | length' codeql-alerts.json)
 
           {
             echo "- Open alerts: ${TOTAL}"
-            echo "- High: ${HIGH}"
+            echo "- High/Critical: ${HIGH}"
             echo "- Medium: ${MEDIUM}"
             echo "- Low: ${LOW}"
             echo
-          } >> daily-release-notes.md
+          } >> weekly-release-notes.md
 
           if [ "${TOTAL}" -eq 0 ]; then
-            echo "No open CodeQL alerts." >> daily-release-notes.md
-          else
-            {
-              echo "### Open alerts"
-              jq -r '
-                .[:20]
-                | .[]
-                | "- [\(.rule.id)] \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line) (\(.rule.severity // "unknown"))"
-              ' codeql-alerts.json
-              echo
-            } >> daily-release-notes.md
+            echo "No open CodeQL alerts." >> weekly-release-notes.md
           fi
 
           {
             echo "## Dependabot"
-          } >> daily-release-notes.md
+          } >> weekly-release-notes.md
 
           DEP_STATUS=$(cat dependabot-alerts-status.txt 2>/dev/null || echo "available")
 
@@ -192,8 +186,8 @@ jobs:
               echo "- Medium: N/A"
               echo "- Low: N/A"
               echo
-            } >> daily-release-notes.md
-            echo "Dependabot alerts were not included in this run." >> daily-release-notes.md
+            } >> weekly-release-notes.md
+            echo "Dependabot alerts were not included in this run." >> weekly-release-notes.md
           else
             DEP_TOTAL=$(jq 'length' dependabot-alerts.json)
             DEP_HIGH=$(jq '[.[] | select(.security_advisory.severity == "high" or .security_advisory.severity == "critical")] | length' dependabot-alerts.json)
@@ -206,29 +200,20 @@ jobs:
               echo "- Medium: ${DEP_MEDIUM}"
               echo "- Low: ${DEP_LOW}"
               echo
-            } >> daily-release-notes.md
+            } >> weekly-release-notes.md
 
             if [ "${DEP_TOTAL}" -eq 0 ]; then
-              echo "No open Dependabot alerts." >> daily-release-notes.md
-            else
-              {
-                echo "### Dependabot alerts"
-                jq -r '
-                  .[:20]
-                  | .[]
-                  | "- \(.dependency.package.name): \(.security_advisory.summary) (\(.security_advisory.severity // "unknown"))"
-                ' dependabot-alerts.json
-              } >> daily-release-notes.md
+              echo "No open Dependabot alerts." >> weekly-release-notes.md
             fi
           fi
 
           {
             echo "tag=${TAG}"
-            echo "title=Daily Prerelease v${DAILY_VERSION}"
+            echo "title=Weekly Prerelease v${WEEKLY_VERSION}"
           } >> "${GITHUB_OUTPUT}"
         id: summary
 
-      - name: Create or update daily prerelease
+      - name: Create or update weekly prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.summary.outputs.tag }}
@@ -237,26 +222,27 @@ jobs:
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release edit "${TAG}" \
               --title "${TITLE}" \
-              --notes-file daily-release-notes.md \
+              --notes-file weekly-release-notes.md \
               --prerelease
           else
             gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
               --title "${TITLE}" \
-              --notes-file daily-release-notes.md \
+              --notes-file weekly-release-notes.md \
               --prerelease
           fi
 
-      - name: Upload daily assets
+      - name: Upload weekly assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.summary.outputs.tag }}
         run: |
-          gh release upload "${TAG}" workspace-guard.vsix codeql-alerts.json dependabot-alerts.json dependabot-alerts-status.txt open-prs.json daily-release-notes.md --clobber
+          gh release upload "${TAG}" workspace-guard.vsix open-prs.json weekly-release-notes.md --clobber
 
-      - name: Publish daily pre-release to Marketplace
+      - name: Publish weekly pre-release to Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npm run publish:extension -- --packagePath workspace-guard.vsix --pre-release
+        run: npm run publish:extension -- --packagePath workspace-guard.vsix --pre-release --skip-duplicate
 
       - name: Verify Marketplace prerelease
         run: |
@@ -264,7 +250,7 @@ jobs:
             if npm run verify:marketplace-release -- \
               --publisher ToppyMicroServices \
               --name workspace-guard \
-              --version "$DAILY_VERSION" \
+              --version "$WEEKLY_VERSION" \
               --mode universal \
               --timeout-seconds 180 \
               --poll-seconds 10; then

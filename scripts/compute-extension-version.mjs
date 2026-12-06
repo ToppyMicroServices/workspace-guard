@@ -36,7 +36,7 @@ function computeNextReleaseVersion(version) {
   });
 }
 
-function computeNextDailyVersion(version, sequence) {
+function computeNextPrereleaseVersion(version, sequence) {
   const parsed = parseVersion(version);
   return formatVersion({
     major: parsed.major,
@@ -61,21 +61,21 @@ async function writePackageVersions(version) {
 async function main() {
   const [mode, versionArg, sequenceArg, flag] = process.argv.slice(2);
   if (!mode || !versionArg) {
-    throw new Error("Usage: compute-extension-version.mjs <next-release|next-daily> <version> [sequence] [--write-package]");
+    throw new Error("Usage: compute-extension-version.mjs <next-release|next-prerelease> <version> [sequence] [--write-package]");
   }
 
   let nextVersion;
   if (mode === "next-release") {
     nextVersion = computeNextReleaseVersion(versionArg);
-  } else if (mode === "next-daily") {
+  } else if (mode === "next-prerelease" || mode === "next-daily") {
     if (!sequenceArg) {
-      throw new Error("next-daily requires a numeric sequence argument");
+      throw new Error("Prereleases require a numeric sequence argument");
     }
     const sequence = Number(sequenceArg);
     if (!Number.isInteger(sequence) || sequence < 0) {
-      throw new Error(`Invalid daily sequence: ${sequenceArg}`);
+      throw new Error(`Invalid prerelease sequence: ${sequenceArg}`);
     }
-    nextVersion = computeNextDailyVersion(versionArg, sequence);
+    nextVersion = computeNextPrereleaseVersion(versionArg, sequence);
   } else {
     throw new Error(`Unknown mode: ${mode}`);
   }
