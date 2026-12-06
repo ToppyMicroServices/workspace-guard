@@ -42,3 +42,13 @@ jobs:
       - name: Run Extension Development Host smoke test
         if: matrix.os == 'ubuntu-latest'
         run: xvfb-run -a npm run test:smoke
+
+      - name: Check the packaged prerelease
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          npm run package:extension -- --pre-release --out "$RUNNER_TEMP/workspace-guard.vsix"
+          unzip -q "$RUNNER_TEMP/workspace-guard.vsix" -d "$RUNNER_TEMP/packaged"
+          cd "$RUNNER_TEMP/packaged"
+          grep -Fq 'Id="Microsoft.VisualStudio.Code.PreRelease" Value="true"' extension.vsixmanifest
+          mkdir empty-workspace
+          node extension/dist/src/githubScanCli.js empty-workspace
