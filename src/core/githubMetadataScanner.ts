@@ -17,7 +17,8 @@ export interface GithubMetadataScannerFs {
     targetPath: string,
     options: { withFileTypes: true }
   ) => Promise<GithubMetadataDirentLike[]>;
-  readFile: (targetPath: string, encoding: BufferEncoding) => Promise<string>;
+  // A restricted reader may skip an unavailable file while scanning the rest.
+  readFile: (targetPath: string, encoding: BufferEncoding) => Promise<string | undefined>;
 }
 
 export interface GithubMetadataFinding {
@@ -1664,6 +1665,7 @@ export async function scanGithubMetadata(
     .map((filePath) => toRelativePath(rootPath, filePath))
     .filter((relativeFilePath) => LATEX_AUXILIARY_POLICY_FILE_PATTERN.test(relativeFilePath));
   const findings: GithubMetadataFinding[] = [];
+  const reviewedFiles: string[] = [];
   const workflowContents = new Map<string, string>();
   const resolutionContext: WorkflowResolutionContext = {
     workflowContents,
@@ -1681,14 +1683,18 @@ export async function scanGithubMetadata(
       continue;
     }
 
-    workflowContents.set(relativeFilePath, await fileSystem.readFile(filePath, "utf8"));
+    const content = await fileSystem.readFile(filePath, "utf8");
+    if (content !== undefined) workflowContents.set(relativeFilePath, content);
   }
 
   for (const filePath of githubFiles) {
     const relativeFilePath = toRelativePath(rootPath, filePath);
-    const content = workflowContents.get(relativeFilePath) ?? await fileSystem.readFile(filePath, "utf8");
+    const workflow = WORKFLOW_FILE_PATTERN.test(relativeFilePath);
+    const content = workflow ? workflowContents.get(relativeFilePath) : await fileSystem.readFile(filePath, "utf8");
+    if (content === undefined) continue;
+    reviewedFiles.push(relativeFilePath);
 
-    if (WORKFLOW_FILE_PATTERN.test(relativeFilePath)) {
+    if (workflow) {
       findings.push(...await scanWorkflowFile(relativeFilePath, content, resolutionContext));
       continue;
     }
@@ -1711,6 +1717,8 @@ export async function scanGithubMetadata(
   for (const filePath of workspaceReviewFiles) {
     const relativeFilePath = toRelativePath(rootPath, filePath);
     const content = await fileSystem.readFile(filePath, "utf8");
+    if (content === undefined) continue;
+    reviewedFiles.push(relativeFilePath);
 
     if (VSCODE_SETTINGS_FILE_PATTERN.test(relativeFilePath)) {
       findings.push(...scanWorkspaceSettingsLikeFile(relativeFilePath, content));
@@ -1762,8 +1770,7 @@ export async function scanGithubMetadata(
   });
 
   const scannedFiles = [
-    ...githubFiles.map((filePath) => toRelativePath(rootPath, filePath)),
-    ...workspaceReviewFiles.map((filePath) => toRelativePath(rootPath, filePath)),
+    ...reviewedFiles,
     ...(latexFiles.length > 0 ? [latexFiles[0]] : []),
     ...latexPolicyFiles,
     ...resolutionContext.resolvedExternalFiles

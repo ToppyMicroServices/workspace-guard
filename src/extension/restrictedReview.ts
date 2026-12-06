@@ -101,26 +101,29 @@ export async function scanRestrictedFolder(rootPath: string, userHighRiskFolders
         } catch { truncated = true; return []; }
       },
       async readFile(file) {
-        await validate(file);
-        const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
         try {
-          const info = await handle.stat({ bigint: true });
-          const maxBytes = Math.min(256 * 1024, remainingBytes);
-          if (!info.isFile() || info.size > BigInt(maxBytes) || !await matchesOpenedEntry(file, info, validate)
-              || (process.platform === "linux" && await realpath("/proc/self/fd/" + handle.fd) !== file)) {
-            truncated = true;
-            return "";
-          }
-          const size = Number(info.size);
-          const data = Buffer.alloc(size + 1);
-          const { bytesRead } = await handle.read(data);
-          if (bytesRead !== size || !await matchesOpenedEntry(file, info, validate)) {
-            truncated = true;
-            return "";
-          }
-          remainingBytes -= bytesRead;
-          return data.subarray(0, bytesRead).toString("utf8");
-        } finally { await handle.close(); }
+          await validate(file);
+          const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+          try {
+            const info = await handle.stat({ bigint: true });
+            const maxBytes = Math.min(256 * 1024, remainingBytes);
+            if (!info.isFile() || info.size > BigInt(maxBytes) || !await matchesOpenedEntry(file, info, validate)
+                || (process.platform === "linux" && await realpath("/proc/self/fd/" + handle.fd) !== file)) {
+              throw new Error("Restricted review file unavailable");
+            }
+            const size = Number(info.size);
+            const data = Buffer.alloc(size + 1);
+            const { bytesRead } = await handle.read(data);
+            if (bytesRead !== size || !await matchesOpenedEntry(file, info, validate)) {
+              throw new Error("Restricted review file unavailable");
+            }
+            remainingBytes -= bytesRead;
+            return data.subarray(0, bytesRead).toString("utf8");
+          } finally { await handle.close(); }
+        } catch {
+          truncated = true;
+          return undefined;
+        }
       }
     };
     const report = await scanGithubMetadata(root, { fs: fileSystem, resolveExternalWorkflows: false });

@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => {
   const commands = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const folderListeners = new Set<() => Promise<unknown>>();
   const preview = new Map<string, { provideTextDocumentContent: (uri: unknown) => string }>();
+  const appendLine = vi.fn();
   const write = vi.fn();
   const save = vi.fn();
   const prompt = vi.fn();
@@ -35,7 +36,7 @@ const mock = vi.hoisted(() => {
       commands.set(name, callback); return { dispose: () => commands.delete(name) };
     } },
     window: {
-      createOutputChannel: () => ({ appendLine: () => {}, show: () => {}, dispose }),
+      createOutputChannel: () => ({ appendLine, show: () => {}, dispose }),
       createTreeView: () => disposable,
       createStatusBarItem: () => ({ show: () => {}, dispose }),
       showQuickPick: select, showInformationMessage: prompt, showSaveDialog: save,
@@ -56,7 +57,7 @@ const mock = vi.hoisted(() => {
       fs: { writeFile: write }
     }
   };
-  return { api, inspect, commands, folderListeners, folders, content, write, save, select, prompt, stateUpdate, configUpdate, configListener };
+  return { api, appendLine, inspect, commands, folderListeners, folders, content, write, save, select, prompt, stateUpdate, configUpdate, configListener };
 });
 vi.mock("vscode", () => mock.api);
 let root: string;
@@ -100,6 +101,16 @@ it("reuses only local review on startup, folder events, and direct calls before 
   for (const effect of [mock.write, mock.stateUpdate, mock.configUpdate, mock.configListener, mock.select, mock.save]) {
     expect(effect).not.toHaveBeenCalled();
   }
+});
+
+it("shows the relative filename and line through the Restricted Mode details command", async () => {
+  await start(false);
+  const [report] = await mock.commands.get("homeguard.refreshGithubAutomationReview")!() as { findings: { file: string; line: number }[] }[];
+  await mock.commands.get("homeguard.showGithubFindingDetails")!(report.findings[0]);
+  const details = mock.appendLine.mock.lastCall![0];
+  expect(details).toContain("Location: .vscode/settings.json:1");
+  expect(details).not.toContain(root);
+  expect(mock.write).not.toHaveBeenCalled();
 });
 
 it("uses high-risk folders from the user settings without accepting a workspace override", async () => {
