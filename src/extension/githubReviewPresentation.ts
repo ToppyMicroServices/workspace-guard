@@ -132,10 +132,11 @@ export function formatGithubMetadataReportsMarkdown(
     "",
     `Trust: ${formatGithubTrustLabel(summary)}`,
     formatGithubMetadataSummary(summary),
+    `Severity filter: ${filter}`,
     ""
   ];
 
-  for (const report of reports.map((entry) => filterGithubMetadataReport(entry, filter))) {
+  for (const report of reports) {
     if (report.scannedFiles.length === 0 && report.findings.length === 0) {
       continue;
     }
@@ -146,12 +147,13 @@ export function formatGithubMetadataReportsMarkdown(
     lines.push(`Summary: ${formatGithubMetadataWorkspaceSummary(report, filter)}`);
     lines.push("");
 
-    if (report.findings.length === 0) {
-      lines.push("No findings.", "");
+    const matching = filterGithubMetadataReport(report, filter);
+    if (matching.findings.length === 0) {
+      lines.push(filter === "all" ? "No findings." : `No ${filter} findings.`, "");
       continue;
     }
 
-    for (const finding of report.findings) {
+    for (const finding of matching.findings) {
       const location = finding.line ? `${finding.file}:${finding.line}` : finding.file;
       lines.push(`- [${finding.severity}] ${finding.id} \`${location}\``);
       lines.push(`  ${finding.message}`);

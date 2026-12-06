@@ -125,6 +125,23 @@ it("uses high-risk folders from the user settings without accepting a workspace 
   expect(await refresh()).toMatchObject([{ scannedFiles: [".vscode/settings.json"], findings: [{ id: "WG-WS-001" }] }]);
 });
 
+it("keeps hidden findings in the refresh and detailed Markdown risk summaries", async () => {
+  await start(true);
+  mock.select.mockResolvedValueOnce({ label: "Info", filter: "info" });
+  await mock.commands.get("homeguard.setGithubReviewSeverityFilter")!();
+  await mock.commands.get("homeguard.refreshGithubAutomationReview")!();
+  expect(mock.prompt.mock.lastCall?.[0]).toMatch(/1 repository review finding/);
+
+  mock.select.mockResolvedValueOnce({ shareable: false });
+  mock.prompt.mockResolvedValueOnce("Cancel");
+  await mock.commands.get("homeguard.exportGithubReviewMarkdown")!();
+  const markdown = mock.content.at(-1)!;
+  expect(markdown).toMatch(/Trust: (High Risk|Review Needed)/);
+  expect(markdown).toContain("Severity filter: info");
+  expect(markdown).toContain("No info findings");
+  expect(markdown).not.toContain("WG-WS-001");
+});
+
 it.each([["Json", "json"], ["Markdown", "md"]])("previews exact %s contents and saves only on confirmation", async (command) => {
   await start(true);
   const exportReport = mock.commands.get("homeguard.exportGithubReview" + command)!;

@@ -20,7 +20,7 @@ In Restricted Mode the extension reads local repository files, including workflo
 
 - **Prevent an accidental home-folder open.** The default **Redirect** mode opens an escape folder. Use the **WG:** status bar item or **Workspace Guard: Set Protection Mode** to choose Warn, Redirect, Block or Audit Only.
 - **Review privacy settings.** Run **Workspace Guard: Audit Telemetry Settings** to see proposed changes. **Apply Privacy Hardening** applies the proposed changes to your user settings. With the default backup setting, **Roll Back Privacy Hardening** can restore their previous values.
-- **Share a finding.** In **Workspace Guard Review**, export JSON or Markdown and choose **Shareable report**. It keeps the rule, severity, aliased relative location and recommended action, and omits workspace names, raw evidence and setting values. Review the read-only preview and choose **Save report** or **Cancel**. **Detailed local report** includes identifying paths and finding text.
+- **Share a finding.** In **Workspace Guard Review**, export JSON or Markdown and choose **Shareable report**. It keeps the rule, severity, aliased relative location and recommended action, and omits workspace names, raw evidence and setting values. Review the read-only preview and choose **Save report** or **Cancel**. **Detailed local report** includes identifying paths and finding text. A severity filter controls which findings you see. The overall risk summary includes findings at every severity.
 
 ## Run the bundled CLI
 
