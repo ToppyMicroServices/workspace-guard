@@ -707,13 +707,15 @@ async function activateRestricted(context: vscode.ExtensionContext): Promise<voi
   async function refresh(): Promise<GithubMetadataScanResult[]> {
     const current = ++generation;
     const reports: GithubMetadataScanResult[] = [];
+    // Workspace-controlled settings must not override the user's exclusions.
+    const userHighRiskFolders = vscode.workspace.getConfiguration("homeguard").inspect<string[]>("highRiskFolders")?.globalValue ?? [];
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
       const uri = folder.uri;
       if (uri.scheme !== "file" || uri.authority || /^[\\/]{2}/.test(uri.fsPath)) {
         reports.push(incompleteReview(folder.name));
         continue;
       }
-      reports.push(await scanRestrictedFolder(uri.fsPath));
+      reports.push(await scanRestrictedFolder(uri.fsPath, userHighRiskFolders));
     }
     if (!closed && generation === current) tree.setReports(reports);
     return reports;

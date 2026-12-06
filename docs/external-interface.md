@@ -25,7 +25,7 @@ The extension contributes these user-facing commands through the Command Palette
 
 ### Workspace Trust and reports
 
-In Restricted Mode, the Explorer tree, review, refresh and finding details inspect local repository files. Folder changes refresh only the local review. Remote and sensitive roots are skipped. A skipped symlink, unavailable file or scan limit (256 directories, 16,000 entries, 256 KiB per file or 8 MiB per folder) marks coverage incomplete. Workspace Guard does not redirect, clean folders, persist history, change settings, write the clipboard or save exports in this mode.
+In Restricted Mode, the Explorer tree, review, refresh and finding details inspect local repository files. Folder changes refresh only the local review. Remote roots, built-in credential locations and the user-level high-risk folders are skipped. Workspace-local settings cannot remove those exclusions. A skipped symlink, unavailable file or scan limit (256 directories, 16,000 entries, 256 KiB per file or 8 MiB per folder) marks coverage incomplete. Workspace Guard does not redirect, clean folders, persist history, change settings, write the clipboard or save exports in this mode.
 
 In a trusted workspace, the JSON and Markdown export commands offer a shareable and a detailed local format. Shareable reports retain the rule, category, severity, an aliased relative location and line, and a recommended action. The editor shows a read-only preview of the exact bytes offered for saving. Dismissing the preview prompt or save dialog writes nothing.
 

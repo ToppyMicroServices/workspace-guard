@@ -17,6 +17,7 @@ const mock = vi.hoisted(() => {
   const prompt = vi.fn();
   const select = vi.fn();
   const content: string[] = [];
+  const inspect = vi.fn();
   const configUpdate = vi.fn();
   const configListener = vi.fn(() => disposable);
   const stateUpdate = vi.fn();
@@ -42,7 +43,7 @@ const mock = vi.hoisted(() => {
     },
     workspace: {
       isTrusted: false, workspaceFolders: folders, textDocuments: [],
-      getConfiguration: () => ({ inspect: () => undefined, get: (_: string, fallback?: unknown) => fallback, update: configUpdate }),
+      getConfiguration: () => ({ inspect, get: (_: string, fallback?: unknown) => fallback, update: configUpdate }),
       onDidGrantWorkspaceTrust: () => disposable,
       onDidChangeWorkspaceFolders: (cb: () => Promise<unknown>) => {
         folderListeners.add(cb); return { dispose: () => folderListeners.delete(cb) };
@@ -55,7 +56,7 @@ const mock = vi.hoisted(() => {
       fs: { writeFile: write }
     }
   };
-  return { api, commands, folderListeners, folders, content, write, save, select, prompt, stateUpdate, configUpdate, configListener };
+  return { api, inspect, commands, folderListeners, folders, content, write, save, select, prompt, stateUpdate, configUpdate, configListener };
 });
 vi.mock("vscode", () => mock.api);
 let root: string;
@@ -76,6 +77,7 @@ beforeEach(async () => {
   mock.folders.splice(0, mock.folders.length, { name: "private", uri: { fsPath: root, scheme: "file", authority: "" } });
   mock.content.length = 0;
   vi.clearAllMocks();
+  mock.inspect.mockReset();
 });
 afterEach(async () => {
   subscriptions.splice(0).forEach((item) => item.dispose());
@@ -98,6 +100,18 @@ it("reuses only local review on startup, folder events, and direct calls before 
   for (const effect of [mock.write, mock.stateUpdate, mock.configUpdate, mock.configListener, mock.select, mock.save]) {
     expect(effect).not.toHaveBeenCalled();
   }
+});
+
+it("uses high-risk folders from the user settings without accepting a workspace override", async () => {
+  const excluded = path.join(root, ".vscode");
+  mock.inspect.mockImplementation((key: string) => key === "highRiskFolders"
+    ? { globalValue: [excluded], workspaceValue: [] } : undefined);
+  await start(false);
+  const refresh = mock.commands.get("homeguard.refreshGithubAutomationReview")!;
+  expect(await refresh()).toMatchObject([{ scannedFiles: [], findings: [{ id: "WG-SCAN-001" }] }]);
+  mock.inspect.mockImplementation((key: string) => key === "highRiskFolders"
+    ? { globalValue: [], workspaceValue: [excluded] } : undefined);
+  expect(await refresh()).toMatchObject([{ scannedFiles: [".vscode/settings.json"], findings: [{ id: "WG-WS-001" }] }]);
 });
 
 it.each([["Json", "json"], ["Markdown", "md"]])("previews exact %s contents and saves only on confirmation", async (command) => {
