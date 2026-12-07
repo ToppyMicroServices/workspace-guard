@@ -14,6 +14,10 @@ updates:
       - "npm"
     commit-message:
       prefix: "deps"
+    ignore:
+      # VS Code's minor version determines the extension API available at runtime.
+      - dependency-name: "@types/vscode"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       testing-toolchain:
         patterns:
