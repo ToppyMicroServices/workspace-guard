@@ -368,7 +368,7 @@
     "url": "https://github.com/ToppyMicroServices/workspace-guard/issues"
   },
   "devDependencies": {
-    "@types/node": "^25.5.0",
+    "@types/node": "^26.6.11",
     "@types/vscode": "~1.110.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
