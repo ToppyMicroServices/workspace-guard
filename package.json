@@ -370,7 +370,7 @@
   "devDependencies": {
     "@types/node": "^25.5.0",
     "@types/vscode": "~1.110.0",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "fast-check": "^4.8.0",
     "typescript": "^7.0.2",
