@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import https from "node:https";
 import path from "node:path";
 import { parseDocument } from "yaml";
+import { readBoundedSkillText, scanAgentSkillSurfaces } from "./agentSkillScanner";
 
 export type GithubMetadataFindingSeverity = "high" | "medium" | "info";
 export type GithubMetadataFindingConfidence = "high" | "medium" | "low";
@@ -1754,6 +1755,11 @@ export async function scanGithubMetadata(
     }
   }
 
+  const skillReview = await scanAgentSkillSurfaces(workspaceFiles.map(file => toRelativePath(rootPath, file)),
+    file => options.fs ? fileSystem.readFile(path.join(rootPath, file), "utf8") : readBoundedSkillText(rootPath, file));
+  findings.push(...skillReview.findings);
+  reviewedFiles.push(...skillReview.scannedFiles);
+
   if (latexFiles.length > 0) {
     findings.push(...scanLatexWorkspaceInputs(latexFiles[0]));
   }
@@ -1769,12 +1775,12 @@ export async function scanGithubMetadata(
     return left.file.localeCompare(right.file);
   });
 
-  const scannedFiles = [
+  const scannedFiles = [...new Set([
     ...reviewedFiles,
     ...(latexFiles.length > 0 ? [latexFiles[0]] : []),
     ...latexPolicyFiles,
     ...resolutionContext.resolvedExternalFiles
-  ].sort();
+  ])].sort();
 
   return {
     rootPath,

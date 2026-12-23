@@ -16,6 +16,8 @@ The Marketplace **0.1.19** package and the GitHub **daily-v0.2.94** prerelease p
 
 In Restricted Mode the extension reads local repository files, including workflow definitions, VS Code settings and tasks. It skips remote roots and configured high-risk folders and reports incomplete coverage when a symlink or a scan limit prevents a full review. The review operates offline and leaves workspace files and settings untouched.
 
+Agent Skills and local MCP configuration are also review surfaces. The scanner flags unverified skill manifests, same-name copies, bundled scripts and binaries, and selected suspicious script patterns without executing them. A clean report is not provenance verification or a guarantee of safety; see [Agent skill supply-chain review](docs/agent-skill-review.md).
+
 ## Work in a trusted folder
 
 - **Prevent an accidental home-folder open.** The default **Redirect** mode opens an escape folder. Use the **WG:** status bar item or **Workspace Guard: Set Protection Mode** to choose Warn, Redirect, Block or Audit Only.
