@@ -23,28 +23,68 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+
+      - name: Select from the complete diff
+        id: plan
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && !github.event.created && !github.event.deleted)
+        continue-on-error: true
+        shell: python3 -I {0}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          import os
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          # Only explicit exclusions may skip a check. Missing output runs it.
+          base, head = os.environ["BASE"], os.environ["HEAD_SHA"]
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              bases = git("merge-base", "--all", base, head).splitlines()
+              if len(bases) != 1:
+                  raise SystemExit(0)
+              base = bases[0].decode()
+          raw = git("diff", "--name-only", "-z", "--no-renames",
+                    "--ignore-submodules=none", base, head, "--")
+          if not raw:
+              raise SystemExit(0)
+          paths = set(os.fsdecode(raw[:-1]).split("\0"))
+          if all(p.startswith(".beads/") or p in {
+              "AGENTS.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "GOVERNANCE.md",
+              "SUPPORT.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/openssf-best-practices.md",
+              "docs/external-interface.md", "spec.md"} for p in paths):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print("heavy=skip", file=out)
 
       - name: Set up Node.js
+        if: steps.plan.outputs.heavy != 'skip'
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
+        if: steps.plan.outputs.heavy != 'skip'
         run: npm ci
 
       - name: Run tests
+        if: steps.plan.outputs.heavy != 'skip'
         run: npm test
 
       - name: Build
+        if: steps.plan.outputs.heavy != 'skip'
         run: npm run build
 
       - name: Run Extension Development Host smoke test
-        if: matrix.os == 'ubuntu-latest'
+        if: (matrix.os == 'ubuntu-latest') && steps.plan.outputs.heavy != 'skip'
         run: xvfb-run -a npm run test:smoke
 
       - name: Check the packaged prerelease
-        if: matrix.os == 'ubuntu-latest'
+        if: (matrix.os == 'ubuntu-latest') && steps.plan.outputs.heavy != 'skip'
         run: |
           npm run package:extension -- --pre-release --out "$RUNNER_TEMP/workspace-guard.vsix"
           unzip -q "$RUNNER_TEMP/workspace-guard.vsix" -d "$RUNNER_TEMP/packaged"
